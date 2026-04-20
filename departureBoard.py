@@ -307,7 +307,7 @@ LoadGTFS()
 CreateTodaysTrips()
 pygame.init()
 pygame.font.init()
-screendim = (1920,1080)
+screendim = tuple(map(int, config.get("Settings", "SCREEN_SIZE", fallback="1920,1080").split(",")))
 
 rowht = screendim[1]/9 # Create margins on the screen that are flexible and dependent on screen size. Rows divide screen into 9 parts
 lmargin = 0.3*screendim[0] # Left margin takes up 30% of vertical space
