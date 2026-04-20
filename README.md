@@ -8,7 +8,7 @@ As such, this project redesigns the next bus arrival screens to be more useful, 
 ## Requirements
 This project runs on Python. It uses the requests library to get live data from Auckland Transport's API, the pandas library for data processing, and pygame for rendering the display screen. These modules will need to be installed.
 Additionally, you will also need an API key to have access to Auckland Transport's live data; this should be placed in the config.ini file.
-You must also have an up-to-date copy of AT's GTFS files; place these in the main folder. A copy of these is already provided, accurate as of April 2026 and valid until July 2026.
+You must also have an up-to-date copy of AT's GTFS files; place these in the main folder. You will need to download these yourself from the AT developer portal.
 
 ## Usage
 Configuration is done via the config.ini file. 
