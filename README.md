@@ -19,6 +19,10 @@ The screen_size field defines the size of the pygame window. Screens narrower th
 
 The python file "departureBoard.py" is the main program. When run, a pygame window will be created, which can be exited by pressing Alt+F4. After starting, the program will take a few seconds to process GTFS data and no departures will be shown until the screen updates. By default, the data updates every 30 seconds, but if the departures extend across multiple pages, the page will change every 15 seconds.
 There are new variants- departureBoard2.py with a revised layout designed to be more user-friendly and intuitive, and MultiDepartureBoard1a.py, a concept layout for major interchange stations.
+![Revised single stop layout](description_images/newversiondemo.PNG)
+![Interchange station layout with two columns of destinations](description_images/multideparturedemo.PNG)
+
+Both versions of the single stop departure screens take the stop number from the configuration file. By default, it will reference Stop 7036, Fanshawe St/Victoria Park. The Multi Departure Board's stops are set inside the python script by modifying the RTStops and LocalStops dictionaries with stop number and stop name pairs.
 
 If you wish to add scrolling text at the bottom, this can be done by editing the program; this configuration is at the bottom. Configuration of the text, as well as the background colour is allowed. By default, the screen simply shows the stop number alongside the stop name at the bottom.
 ![Image of display screen with scrolling text](description_images/DepartureBoardDemo2.PNG)
