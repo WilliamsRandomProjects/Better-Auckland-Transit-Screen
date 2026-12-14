@@ -12,6 +12,7 @@ import threading
 # Configure here
 StopNum = "7036" # Default Stop number
 margin = 30 # How old can trips be before they are discarded- this is a default
+maxtime = 7200 # how long before departure time do trips appear on screen in seconds- default is 2 hours (7200 seconds)
 
 GTFS_FOLDER = os.getcwd()
 CONFIG_FILE = os.path.join(GTFS_FOLDER, "config.ini")
@@ -21,7 +22,7 @@ config.read(CONFIG_FILE)
 
 API_KEY = config.get("Settings", "API_KEY", fallback=None)
 BASE_URL = "https://api.at.govt.nz/realtime/legacy/"
-StopNum = config.get("Settings", "STOP_NUMBER", fallback="7036")
+StopNum = config.get("Settings", "STOP_NUMBER", fallback=StopNum)
 margin = int(config.get("Settings", "MARGIN", fallback=30))
 
 routes = {}
@@ -67,7 +68,7 @@ def LoadGTFS():
         print("Error loading trips.txt:", e)
 
     try:
-        stopData = pd.read_csv(os.path.join(GTFS_FOLDER, "stop_times.txt"), usecols=["trip_id", "departure_time", "stop_id", "stop_headsign", "stop_sequence"]) 
+        stopData = pd.read_csv(os.path.join(GTFS_FOLDER, "stop_times.txt"), usecols=["trip_id", "departure_time", "stop_id", "stop_headsign", "stop_sequence", "pickup_type"]) 
         #print(stopData.head(20))          
     except Exception as e:
         print("Error loading stop_times.txt:", e)
@@ -129,7 +130,7 @@ def CreateTodaysTrips():
     stopID = stops.get(StopNum, "1006-3a3acd71").get("stop_id") #default to stop E lower albert
     print(stopID)
 
-    tripsAtStop = stopData[stopData["stop_id"] == stopID]
+    tripsAtStop = stopData[(stopData["stop_id"] == stopID) & (stopData["pickup_type"] == 0)] # Only include trips stopping at the desired stop, and remove terminating trips
     #print("TripsAtStop")
     #print(tripsAtStop.head(20))
     print(f"Found {len(tripsAtStop)} trips stopping at the stop")
@@ -210,16 +211,16 @@ def CheckDepartures():
     
     now = datetime.datetime.now()
     timeNow = 3600*now.hour + 60*now.minute + now.second
-    tempTripList = tempTripList[tempTripList["sort_time"]>timeNow-margin] # sort the temporary trip list by sort time after removing trips which have already departed
+    tempTripList = tempTripList[(tempTripList["sort_time"]>timeNow-margin) & (tempTripList["sort_time"]<timeNow+maxtime)] # sort the temporary trip list by sort time after removing trips which have already departed
     nextArrByDest = {dest: df for dest, df in tempTripList.groupby("stop_headsign")} # group the next departures by destination
 
     print(f"{StopNum}: {stops.get(StopNum, '1006-3a3acd71').get('stop_name')}")
     listofdfs = []
     for dest, df in nextArrByDest.items():
-        df = df.head(3).copy() # Trim to next 3 departures
+        df = df.head(2).copy() # Trim to next 2 departures
         mask1 = df["pred_secs"] == "NT"
         mask2 = ~mask1
-        df.loc[mask1, "eta"] = df.loc[mask1, "departure_time"].str.slice(0,5) # set values for the ETA. In this case NT gets replaced with scheduled time
+        df.loc[mask1, "eta"] = (pd.to_datetime(df.loc[mask1, "departure_time"], format="%H:%M:%S").dt.strftime("%I:%M%p").str.lower().str.lstrip("0")) # set values for the ETA. In this case NT gets replaced with scheduled time
         temp1 = df.loc[mask2, "pred_secs"] - timeNow # Pull stuff that's tracking into a separate temporary dataframe for processing
         temp1 = temp1.where(temp1>60, other="Now") # Stuff that will show a number, otherwise if the time to departure is less than a minute, set it to "now"
         mask3 = temp1 != "Now"
@@ -227,7 +228,7 @@ def CheckDepartures():
         df.loc[mask2, "eta"] = temp1 # Paste the temporary dataframe back onto the original
         listofdfs.append(df)
         print(df.to_string())
-    maxpg = ceil(len(listofdfs)/6)
+    maxpg = ceil(len(listofdfs)/5)
 
     #print(tempTripList.to_string())
 
@@ -235,36 +236,47 @@ def updateScreen(pg, maxpg):
     screen.fill(DKBLUE)
 
     screen.blit(font1.render(f"Destination", True, WHITE), (lmargin*0.05, voffset1*rowht)) # "Destination" text
-    screen.blit(font1.render(f"Next Buses to Destination", True, WHITE), (lmargin*1.05, voffset1*rowht))
+    screen.blit(font1.render(f"Next Arrivals", True, WHITE), (lmargin*1.05, voffset1*rowht))
     pygame.draw.line(screen, WHITE, (0, rowht), (screendim[0], rowht), 4) # Top Line
 
-    showdfsnow = listofdfs[(6*(pg-1)):((6*pg))] # take pages
+    showdfsnow = listofdfs[(5*(pg-1)):((5*pg))] # take pages
     z = 1
     for df in showdfsnow: 
         dest = df.at[df.index[0], "stop_headsign"]
         screen.blit(font2.render(dest, True, WHITE), (lmargin*0.05, (z+voffset2)*rowht) ) # Write the destination for each row
         for y in range(len(df)):
             rte = routes.get(df.at[df.index[y], "route_id"], None)
-            pygame.draw.rect(screen, CYAN, (1.05*lmargin+y*cellwd, (z+celloffset)*rowht, cellwd*0.4, rowht*(1-2*celloffset)), border_radius = int(rowht*0.1)) # Create the rectangles the routes are drawn in
+            pygame.draw.rect(screen, CYAN, (1.05*lmargin+y*cellwd+y*cellgap, (z+celloffset)*rowht, cellwd*0.4, rowht*(1-2*celloffset)), border_radius = int(rowht*0.1)) # Create the rectangles the routes are drawn in
             rtetxt = font2.render(rte, True, BLACK)
-            screen.blit(rtetxt, (1.05*lmargin+(y+0.2)*cellwd-rtetxt.get_rect()[2]/2, (z+voffset2)*rowht) ) # Route numbers. Should be centred in the route rectangles
+            screen.blit(rtetxt, (1.05*lmargin+(y+0.2)*cellwd+y*cellgap-rtetxt.get_rect()[2]/2, (z+voffset2)*rowht) ) # Route numbers. Should be centred in the route rectangles
 
             eta = df.at[df.index[y], "eta"]
             etatxt =font3.render(eta, True, WHITE)
-            screen.blit(etatxt, (1.05*lmargin+(y+0.425)*cellwd, (z+celloffset)*rowht)) # ETAs- use a smaller font
+            screen.blit(etatxt, (1.05*lmargin+(y+0.425)*(cellwd)+y*cellgap, (z+textoffset)*rowht)) # ETAs- use a smaller font
 
             occ = df.at[df.index[y], "occupancy"] # Occupancies
             if occ == "NT":
-                screen.blit(font4.render("Scheduled", True, WHITE), (1.05*lmargin+(y+0.425)*cellwd, (z)*rowht + etatxt.get_rect()[3])) # Horizontally aligned with ETA numbers, but below
+                screen.blit(font4.render("Scheduled", True, WHITE), (1.05*lmargin+(y+0.425)*cellwd+y*cellgap, (z+textoffset)*rowht + etatxt.get_rect()[3])) # Horizontally aligned with ETA numbers, but below
             elif occ in range(0,6): # check the occupancy is a valid number
-                screen.blit(images[occ], (1.05*lmargin+(y+0.425)*cellwd, (z+iconoffset)*rowht + etatxt.get_rect()[3]))
+                screen.blit(images[occ], (1.05*lmargin+(y+0.425)*cellwd+y*cellgap, (z+iconoffset)*rowht + etatxt.get_rect()[3]))
+
+            if y>0: #need to show the "then" sign
+                screen.blit(font4.render("then", True, WHITE), (1.05*lmargin+y*cellwd+(y-1.2)*cellgap, (z+0.4)*rowht))
             
         pygame.draw.line(screen, LTBLUE, (0, (z+1)*rowht), (screendim[0], (z+1)*rowht), 4) # Draw separating line for each destination
 
         z+=1
     
     pgtxt = font2.render(f"Page {pg} of {maxpg}", True, WHITE) # Write the page number
-    screen.blit(pgtxt, ((screendim[0]/2)-(pgtxt.get_rect()[2]/2),(7+voffset2)*rowht))
+    screen.blit(pgtxt, ((screendim[0])-(pgtxt.get_rect()[2]+0.05*lmargin),(6.5+voffset2)*rowht))
+    #leftcirclecentre = screendim[0]/2 - (maxpg-1)/2*circlespacing
+    #for k in range(0,maxpg):
+    #    if k == pg-1:
+    #        pygame.draw.circle(screen, WHITE, (leftcirclecentre + k*circlespacing, 6.25*rowht), circlesize, width=0)
+    #    else:
+    #        pygame.draw.circle(screen, WHITE, (leftcirclecentre + k*circlespacing, 6.25*rowht), circlesize, width=int(0.2*circlesize))
+
+        
 
     #print(pgtxt.get_rect())
     #pygame.display.update()
@@ -277,20 +289,20 @@ def drawServiceInfo():
             pygame.quit()
             break
     if len(svcinfo) == 2 and svcinfo[0] in svcinfocol.keys():
-        pygame.draw.rect(screen, svcinfo[0], (lmargin, 8*rowht, screendim[0]-lmargin, rowht))
-        textobj = font2.render(svcinfo[1], True, svcinfocol.get(svcinfo[0], WHITE))# Display Service Info if available
+        pygame.draw.rect(screen, svcinfo[0], (0, 6*rowht, screendim[0], 0.5*rowht))
+        textobj = font4.render(svcinfo[1], True, svcinfocol.get(svcinfo[0], WHITE))# Display Service Info if available
     else:
-        pygame.draw.rect(screen, DKBLUE, (lmargin, 8*rowht, screendim[0]-lmargin, rowht))
-        textobj = font2.render(f"Stop {StopNum}: {stops.get(StopNum, '1006-3a3acd71').get('stop_name')}", True, WHITE)# Print stop name and ID if no service info            
+        pygame.draw.rect(screen, DKBLUE, (0, 6*rowht, screendim[0], 0.5*rowht))
+        textobj = font4.render(f"Stop {StopNum}: {stops.get(StopNum, '1006-3a3acd71').get('stop_name')}", True, WHITE)# Print stop name and ID if no service info            
     if scroll > textobj.get_rect()[2]:
-        scroll = lmargin-screendim[0]   
-    if textobj.get_rect()[2] < screendim[0]-lmargin:
+        scroll = -screendim[0]   
+    if textobj.get_rect()[2] < screendim[0]-0.1*lmargin:
         scroll = 0
-    screen.blit(textobj, (lmargin*1.05-scroll, (8+voffset2)*rowht) ) 
+    screen.blit(textobj, (max(0,(screendim[0]-textobj.get_rect()[2])/2)-scroll, (6.25)*rowht-textobj.get_rect()[3]/2) )
 
-    pygame.draw.rect(screen, LTBLUE, (0, 8*rowht, lmargin, rowht)) # Clock Box
-    now = datetime.datetime.now().time().strftime("%H:%M:%S")
-    screen.blit(font1.render(now, True, WHITE), (lmargin*0.05, (8+voffset1)*rowht) ) # Clock
+    pygame.draw.rect(screen, LTBLUE, (0, 6.5*rowht, lmargin, rowht)) # Clock Box
+    now = datetime.datetime.now().time().strftime("%I:%M:%S%p").lstrip("0").lower()
+    screen.blit(font1.render(now, True, WHITE), (lmargin*0.05, (6.5+voffset1)*rowht) ) # Clock
     pygame.display.update()
 
 # Colour Definitions for Pygame- these are AT Theme colours
@@ -309,30 +321,34 @@ pygame.init()
 pygame.font.init()
 screendim = tuple(map(int, config.get("Settings", "SCREEN_SIZE", fallback="1920,1080").split(",")))
 
-rowht = screendim[1]/9 # Create margins on the screen that are flexible and dependent on screen size. Rows divide screen into 9 parts
-lmargin = 0.3*screendim[0] # Left margin takes up 30% of vertical space
-cellwd = int(7*screendim[0]/30) # Each departure takes up 7/30 of vertical space
+rowht = screendim[1]/7.5 # Create margins on the screen that are flexible and dependent on screen size. Rows divide screen into 9 parts
+lmargin = 0.32*screendim[0] # Left margin takes up 30% of vertical space
+cellwd = int(9*screendim[0]/30) # Each departure takes up 7/30 of vertical space
+cellgap = int(2*screendim[0]/30)
 
-fsize1 = int(rowht/1.25) # Define font sizes based on the dimensions of the screen
+fsize1 = int(rowht/1.3) # Define font sizes based on the dimensions of the screen
 font1 = pygame.font.SysFont("Gotham Narrow Medium", fsize1)
-fsize2 = int(rowht/1.4)
+fsize2 = int(rowht/1.5)
 font2 = pygame.font.SysFont("Gotham Narrow Medium", fsize2)
-fsize3 = int(rowht/1.6)
+fsize3 = int(rowht/1.8)
 font3 = pygame.font.SysFont("Gotham Narrow Medium", fsize3)
-fsize4 = int(rowht/2.8)
+fsize4 = int(rowht/3.1)
 font4 = pygame.font.SysFont("Gotham Narrow Medium", fsize4)
 
 voffset1 = 0.15
 voffset2 = 0.18
-celloffset = 0.1
+celloffset = 0.15
+textoffset = 0.05
 imght = 0.25 # Occupancy label images should take up 0.3 of the row height
-iconoffset = 0.025
+iconoffset = 0.05
+circlespacing = int(0.5*rowht)
+circlesize = int(0.175*rowht)
 images = []
 # Custom service information to be displayed can be added here. Colour of background followed by the message. Message automatically scrolls.
-svcinfo = [] #[YELLOW, "Please use buses with more space- there might be an empty bus right behind. Move to the back of the bus to make room for more passengers."]
+svcinfo = [PINK, "Reduced services will run over the Christmas holidays and New Year holidays. Please check before you travel and allow extra time."]
 # Service info colours- background colour and corresponding text colour
 svcinfocol = {PINK: WHITE, YELLOW: BLACK, DKBLUE: WHITE}
-scrollamt = 0.005
+scrollamt = 0.002
 
 for k in range(0, 6):
     tempimg = pygame.image.load(os.path.join(GTFS_FOLDER, f"occupancy\{k}.png"))
