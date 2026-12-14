@@ -18,6 +18,7 @@ The margin field defines how long after the predicted departure time a trip will
 The screen_size field defines the size of the pygame window. Screens narrower than 16:9 may not be able to fit all the information; screens that are 16:9 or wider are hence recommended. Input as two numbers separated by a comma.
 
 The python file "departureBoard.py" is the main program. When run, a pygame window will be created, which can be exited by pressing Alt+F4. After starting, the program will take a few seconds to process GTFS data and no departures will be shown until the screen updates. By default, the data updates every 30 seconds, but if the departures extend across multiple pages, the page will change every 15 seconds.
+There are new variants- departureBoard2.py with a revised layout designed to be more user-friendly and intuitive, and MultiDepartureBoard1a.py, a concept layout for major interchange stations.
 
 If you wish to add scrolling text at the bottom, this can be done by editing the program; this configuration is at the bottom. Configuration of the text, as well as the background colour is allowed. By default, the screen simply shows the stop number alongside the stop name at the bottom.
 ![Image of display screen with scrolling text](description_images/DepartureBoardDemo2.PNG)
